@@ -97,7 +97,7 @@ If results show:
 2. Too many false negatives (correct words considered incorrect):
    - Decrease WORD_SIMILARITY_THRESHOLD to 0.7
    - Decrease SEGMENT_SCORE_THRESHOLD to 0.45
-   
+
 3. Tracking loses position frequently:
    - Increase TRACKING_WINDOW_SIZE to 80
    - Increase BACKWARD_MARGIN to 20
@@ -130,4 +130,3 @@ If results show:
    - Decrease SEQUENCE_SKIP_MIN_WORDS to 8-10
    - Decrease SEQUENCE_ALERT_MIN_CONFIDENCE to 0.4
 """
-

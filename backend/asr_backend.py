@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 from typing import Optional, cast
 
-import config as app_config
+from . import config as app_config
 
 # Global variables for lazy loading
 _asr_backend: Optional[str] = None
@@ -51,23 +51,23 @@ def _get_groq_client():
 def whisper_transcribe_wav_bytes(wav_bytes: bytes) -> str:
     """
     Transcribe audio using Groq Whisper API
-    
+
     Args:
         wav_bytes: WAV audio data as bytes (16kHz mono recommended)
-    
+
     Returns:
         Transcribed text in Arabic
     """
     try:
         client = _get_groq_client()
         wav_buffer = io.BytesIO(wav_bytes)
-        
+
         transcription = client.audio.transcriptions.create(
             file=("audio.wav", wav_buffer),
             model="whisper-large-v3-turbo",
             language="ar"
         ).text
-        
+
         return transcription
     except Exception as e:
         logging.error(f"Groq Whisper transcription error: {e}")
@@ -85,22 +85,22 @@ def _load_nemo_model():
         try:
             import torch
             import nemo.collections.asr as nemo_asr
-            
+
             model_path = Path(app_config.NEMO_MODEL_PATH)
             if not model_path.exists():
                 raise FileNotFoundError(
                     f"NeMo model not found at: {model_path}\n"
                     f"Please ensure the model file exists or update NEMO_MODEL_PATH in config.py"
                 )
-            
+
             logging.info(f"Loading NeMo model from: {model_path}")
-            
+
             # Load model
             _nemo_model = cast(
                 nemo_asr.models.EncDecCTCModelBPE,
                 nemo_asr.models.EncDecCTCModelBPE.restore_from(restore_path=str(model_path))
             )
-            
+
             # Move to CUDA if available
             if torch.cuda.is_available():
                 device = torch.device("cuda")
@@ -112,10 +112,10 @@ def _load_nemo_model():
                     "Performance will be significantly slower. "
                     "Consider using ASR_BACKEND='whisper' for better latency."
                 )
-            
+
             _nemo_model.eval()
             logging.info("NeMo model ready for inference")
-            
+
         except ImportError as e:
             logging.error(
                 f"Failed to import NeMo dependencies: {e}\n"
@@ -125,46 +125,46 @@ def _load_nemo_model():
         except Exception as e:
             logging.error(f"Failed to load NeMo model: {e}")
             raise
-    
+
     return _nemo_model
 
 
 def _convert_wav_to_16k(wav_bytes: bytes, sr: int = 16000) -> str:
     """
     Resample WAV audio to 16kHz mono and save to temporary file
-    
+
     Args:
         wav_bytes: Input WAV audio data
         sr: Target sample rate (default 16000Hz)
-    
+
     Returns:
         Path to temporary WAV file at 16kHz
     """
     try:
         import librosa
         import soundfile as sf
-        
+
         # Load audio from bytes
         with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp_input:
             tmp_input.write(wav_bytes)
             tmp_input_path = tmp_input.name
-        
+
         # Resample to target sample rate
         audio, sample_rate = librosa.load(tmp_input_path, sr=sr)
-        
+
         # Write to new temporary file
         with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp_output:
             sf.write(tmp_output.name, audio, sample_rate)
             output_path = tmp_output.name
-        
+
         # Clean up input temp file
         try:
             os.unlink(tmp_input_path)
-        except:
+        except Exception:
             pass
-        
+
         return output_path
-        
+
     except ImportError as e:
         logging.error(
             f"Failed to import audio processing dependencies: {e}\n"
@@ -179,22 +179,22 @@ def _convert_wav_to_16k(wav_bytes: bytes, sr: int = 16000) -> str:
 def nemo_transcribe_wav_bytes(wav_bytes: bytes) -> str:
     """
     Transcribe audio using local NeMo ASR model
-    
+
     Args:
         wav_bytes: WAV audio data as bytes
-    
+
     Returns:
         Transcribed text in Arabic
     """
     import torch
-    
+
     temp_path = None
     try:
         model = _load_nemo_model()
-        
+
         # Convert to 16kHz if needed
         temp_path = _convert_wav_to_16k(wav_bytes, sr=16000)
-        
+
         # Run inference with no_grad for efficiency
         with torch.no_grad():
             try:
@@ -202,7 +202,7 @@ def nemo_transcribe_wav_bytes(wav_bytes: bytes) -> str:
                 predictions = model.transcribe(paths2audio_files=[temp_path]) # pyright: ignore[reportCallIssue]
             except TypeError:
                 predictions = model.transcribe(audio=[temp_path])
-        
+
         # Extract text from result
         if predictions and len(predictions) > 0:
             first_pred = predictions[0]
@@ -214,9 +214,9 @@ def nemo_transcribe_wav_bytes(wav_bytes: bytes) -> str:
                 transcription = str(first_pred)
         else:
             transcription = ""
-        
+
         return transcription # type: ignore
-        
+
     except Exception as e:
         logging.error(f"NeMo transcription error: {e}")
         raise
@@ -225,7 +225,7 @@ def nemo_transcribe_wav_bytes(wav_bytes: bytes) -> str:
         if temp_path:
             try:
                 os.unlink(temp_path)
-            except:
+            except Exception:
                 pass
 
 
@@ -236,17 +236,17 @@ def nemo_transcribe_wav_bytes(wav_bytes: bytes) -> str:
 def initialize_backend():
     """
     Initialize the configured ASR backend at application startup
-    
+
     This loads models and prepares the backend for immediate use,
     avoiding delays on first transcription request.
-    
+
     Raises:
         RuntimeError: If backend initialization fails
     """
     backend = _get_asr_backend()
-    
+
     logging.info(f"Deploying ASR backend: {backend}")
-    
+
     if backend == "whisper":
         # Test Groq client initialization
         try:
@@ -255,25 +255,25 @@ def initialize_backend():
         except Exception as e:
             logging.error(f"Failed to initialize Groq Whisper: {e}")
             raise
-    
+
     elif backend == "nemo":
         # Load NeMo model (this can take 10-30 seconds)
         try:
             import torch
             logging.info("Loading NeMo model... (this may take 10-30 seconds)")
             model = _load_nemo_model()
-            
+
             # Log device info
             if torch.cuda.is_available():
                 logging.info(f"NeMo model deployed on GPU: {torch.cuda.get_device_name(0)}")
             else:
                 logging.warning("NeMo model deployed on CPU - performance will be slow")
-            
+
             logging.info("NeMo model loaded and ready for inference")
         except Exception as e:
             logging.error(f"Failed to initialize NeMo: {e}")
             raise
-    
+
     else:
         raise RuntimeError(f"Unknown ASR backend: {backend}")
 
@@ -281,22 +281,22 @@ def initialize_backend():
 def transcribe_audio(wav_bytes: bytes) -> str:
     """
     Transcribe audio using the configured ASR backend
-    
+
     This is the main entry point for audio transcription.
     Backend is selected based on ASR_BACKEND config/environment variable.
-    
+
     Args:
         wav_bytes: WAV audio data as bytes (16kHz mono recommended)
-    
+
     Returns:
         Transcribed text in Arabic
-    
+
     Raises:
         RuntimeError: If backend is not properly configured
         Exception: Various exceptions from underlying ASR systems
     """
     backend = _get_asr_backend()
-    
+
     if backend == "whisper":
         return whisper_transcribe_wav_bytes(wav_bytes)
     elif backend == "nemo":
@@ -308,7 +308,7 @@ def transcribe_audio(wav_bytes: bytes) -> str:
 def get_backend_info() -> dict:
     """
     Get information about the current ASR backend
-    
+
     Returns:
         Dictionary with backend name and status
     """
@@ -317,7 +317,7 @@ def get_backend_info() -> dict:
         "backend": backend,
         "initialized": False
     }
-    
+
     if backend == "whisper":
         info["initialized"] = _groq_client is not None
         info["type"] = "cloud"
@@ -327,6 +327,5 @@ def get_backend_info() -> dict:
         if _nemo_model is not None:
             import torch
             info["device"] = "cuda" if torch.cuda.is_available() else "cpu"
-    
-    return info
 
+    return info

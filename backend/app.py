@@ -11,11 +11,11 @@ from flask import Flask, jsonify, send_from_directory, request as flask_request
 from flask_compress import Compress
 from flask_cors import CORS
 from flask_socketio import SocketIO, emit
-from quran_alignment import AlignmentConfig, QuranAlignmentEngine, normalize_text
-from session_manager import SessionManager
-from sequence_analyzer import SequenceAnalyzer
-import config as app_config
-import asr_backend
+from .quran_alignment import AlignmentConfig, QuranAlignmentEngine, normalize_text
+from .session_manager import SessionManager
+from .sequence_analyzer import SequenceAnalyzer
+from . import config as app_config
+from . import asr_backend
 
 # Setup logging
 logging.basicConfig(level=getattr(logging, app_config.LOG_LEVEL), format='%(asctime)s %(levelname)s: %(message)s')
@@ -63,14 +63,14 @@ for aya in quran_data:
         if page_num not in page_index:
             page_index[page_num] = []
         page_index[page_num].append(aya)
-    
+
     # Sura index
     sura_num = aya.get('sura_no')
     if sura_num:
         if sura_num not in sura_index:
             sura_index[sura_num] = []
         sura_index[sura_num].append(aya)
-    
+
     # Juz index
     juz_num = aya.get('jozz')
     if juz_num:
@@ -159,9 +159,11 @@ except Exception as e:
     logging.error(f"✗ Failed to initialize ASR backend: {e}")
     logging.error("  Application may not work correctly. Please check configuration.")
 
+
 @app.route('/')
 def serve_index():
     return send_from_directory('../frontend', 'index.html')
+
 
 @app.route('/<path:filename>')
 def serve_static(filename):
@@ -172,6 +174,7 @@ def serve_static(filename):
         return send_from_directory('../assets', filename)
     return send_from_directory('../frontend', filename)
 
+
 @app.route('/quran-data')
 def serve_quran_data():
     """Legacy endpoint - returns all data (deprecated, use paginated endpoints)"""
@@ -180,6 +183,7 @@ def serve_quran_data():
     except Exception as e:
         logging.error(f"Error loading Quran data: {e}")
         return jsonify({'error': str(e)}), 500
+
 
 @app.route('/quran-data/metadata')
 def serve_metadata():
@@ -192,13 +196,14 @@ def serve_metadata():
         logging.error(f"Error loading metadata: {e}")
         return jsonify({'error': str(e)}), 500
 
+
 @app.route('/quran-data/page/<int:page_num>')
 def serve_page_data(page_num):
     """Get data for a specific page - optimized for fast loading"""
     try:
         if page_num not in page_index:
             return jsonify({'error': 'Page not found'}), 404
-        
+
         response = jsonify(page_index[page_num])
         response.headers['Cache-Control'] = 'public, max-age=86400'  # Cache for 24 hours
         return response
@@ -206,13 +211,14 @@ def serve_page_data(page_num):
         logging.error(f"Error loading page {page_num}: {e}")
         return jsonify({'error': str(e)}), 500
 
+
 @app.route('/quran-data/sura/<int:sura_num>')
 def serve_sura_data(sura_num):
     """Get data for a specific sura"""
     try:
         if sura_num not in sura_index:
             return jsonify({'error': 'Sura not found'}), 404
-        
+
         response = jsonify(sura_index[sura_num])
         response.headers['Cache-Control'] = 'public, max-age=86400'  # Cache for 24 hours
         return response
@@ -220,29 +226,31 @@ def serve_sura_data(sura_num):
         logging.error(f"Error loading sura {sura_num}: {e}")
         return jsonify({'error': str(e)}), 500
 
+
 @app.route('/quran-data/search')
 def search_quran():
     """Search Quran text - returns limited results"""
     try:
         query = flask_request.args.get('q', '').strip()
         limit = int(flask_request.args.get('limit', 10))
-        
+
         if not query:
             return jsonify({'results': [], 'total': 0})
-        
+
         results = []
         for aya in quran_data:
             if query in aya['aya_text_emlaey'] or query in aya['sura_name_ar']:
                 results.append(aya)
                 if len(results) >= limit:
                     break
-        
+
         response = jsonify({'results': results, 'total': len(results), 'query': query})
         response.headers['Cache-Control'] = 'public, max-age=3600'  # Cache for 1 hour
         return response
     except Exception as e:
         logging.error(f"Error searching Quran: {e}")
         return jsonify({'error': str(e)}), 500
+
 
 @app.route('/metrics')
 def get_metrics():
@@ -251,7 +259,7 @@ def get_metrics():
         avg_audio = sum(performance_metrics['audio_processing_times']) / len(performance_metrics['audio_processing_times']) if performance_metrics['audio_processing_times'] else 0
         avg_transcription = sum(performance_metrics['transcription_times']) / len(performance_metrics['transcription_times']) if performance_metrics['transcription_times'] else 0
         avg_alignment = sum(performance_metrics['alignment_times']) / len(performance_metrics['alignment_times']) if performance_metrics['alignment_times'] else 0
-        
+
         return jsonify({
             'total_chunks_processed': performance_metrics['total_chunks_processed'],
             'average_audio_processing_time': round(avg_audio, 3),
@@ -268,11 +276,13 @@ def get_metrics():
         logging.error(f"Error getting metrics: {e}")
         return jsonify({'error': str(e)}), 500
 
+
 # Helper function to get page verses
 def get_page_verses(page_number: int, quran_data_list) -> list:
     """Get all verse IDs for a given page using the 'page' field"""
     page_ayats = [aya for aya in quran_data_list if aya.get('page') == page_number]
     return [aya['id'] for aya in page_ayats]
+
 
 @socketio.on('connect')
 def handle_connect():
@@ -280,11 +290,13 @@ def handle_connect():
     session_manager.create_session(sid)
     logging.info(f"Session connected: {sid}")
 
+
 @socketio.on('disconnect')
 def handle_disconnect():
     sid = cast(Any, flask_request).sid
     session_manager.delete_session(sid)
     logging.info(f"Session disconnected: {sid}")
+
 
 @socketio.on('audio_chunk')
 def handle_audio_chunk(data):
@@ -292,16 +304,16 @@ def handle_audio_chunk(data):
     Handle audio chunk with Tarteel-style fuzzy alignment (optimized with timing)
     """
     chunk_start_time = time.time()
-    
+
     try:
         req = cast(Any, flask_request)
         sid = req.sid
-        
+
         logging.info(f"[{sid[:8]}] Received audio chunk: {len(data)} bytes")
-        
+
         # Get session state
         session_state = session_manager.get_session(sid)
-        
+
         # Read audio data (WebM format from browser or ArrayBuffer)
         if isinstance(data, bytes):
             audio_data = data
@@ -342,7 +354,7 @@ def handle_audio_chunk(data):
         current_wav_bytes = wav_buffer.getvalue()
         chunk_duration = 2.0  # Approximate duration per chunk
         session_manager.add_audio_to_buffer(sid, current_wav_bytes, chunk_duration)
-        
+
         # Get cumulative audio for transcription (sliding window approach)
         cumulative_wav = session_manager.get_cumulative_audio(sid)
         buffer_duration = session_manager.get_session(sid).audio_buffer_duration
@@ -352,7 +364,7 @@ def handle_audio_chunk(data):
         transcription_start = time.time()
         backend_info = asr_backend.get_backend_info()
         logging.info(f"[{sid[:8]}] Transcribing with ASR backend: {backend_info['backend']}...")
-        
+
         try:
             # Transcribe cumulative audio (sliding window)
             transcription = asr_backend.transcribe_audio(cumulative_wav)
@@ -364,10 +376,10 @@ def handle_audio_chunk(data):
             logging.error(f"[{sid[:8]}] Transcription failed: {e}")
             emit('word_result', {'error': 'transcription_failed', 'message': str(e)})
             return
-        
+
         transcription_time = time.time() - transcription_start
         performance_metrics['transcription_times'].append(transcription_time)
-        
+
         logging.info(f"[{sid[:8]}] ASR output: {transcription} (took {transcription_time:.3f}s)")
 
         # Validate transcription
@@ -379,7 +391,7 @@ def handle_audio_chunk(data):
         # Normalize and tokenize
         spoken_text = normalize_text(transcription)
         spoken_words = spoken_text.split()
-        
+
         if not spoken_words:
             logging.warning(f"[{sid[:8]}] No words after normalization")
             emit('word_result', {'error': 'No valid words detected'})
@@ -390,11 +402,11 @@ def handle_audio_chunk(data):
         # Get current page and verse IDs
         current_page = int(req.args.get('page', 1))
         page_verse_ids = get_page_verses(current_page, quran_data)
-        
+
         # Perform alignment using Tarteel-style engine (timed)
         alignment_start = time.time()
         logging.info(f"[{sid[:8]}] Starting alignment (mode={session_state.mode}, pos={session_state.global_word_pos})")
-        
+
         alignment_result = alignment_engine.align_transcript(
             spoken_words=spoken_words,
             anchor_pos=session_state.global_word_pos,
@@ -403,15 +415,15 @@ def handle_audio_chunk(data):
         )
         alignment_time = time.time() - alignment_start
         performance_metrics['alignment_times'].append(alignment_time)
-        
+
         logging.info(f"[{sid[:8]}] Alignment complete: confidence={alignment_result.confidence:.2f}, "
-                    f"segment_score={alignment_result.segment_score:.2f}, "
-                    f"matches={len(alignment_result.matches)} (took {alignment_time:.3f}s)")
+                     f"segment_score={alignment_result.segment_score:.2f}, "
+                     f"matches={len(alignment_result.matches)} (took {alignment_time:.3f}s)")
 
         # Warning if confidence is very low
         if alignment_result.confidence < 0.5:
             logging.warning(f"[{sid[:8]}] Low confidence detected! May indicate wrong recitation or audio issues.")
-        
+
         # Analyze sequence for skips/jumps BEFORE updating session state
         prev_position = session_state.global_word_pos
         sequence_error = sequence_analyzer.analyze(
@@ -421,26 +433,26 @@ def handle_audio_chunk(data):
             current_page=current_page,
             consecutive_low_confidence=session_state.consecutive_low_confidence
         )
-        
+
         # Update session state
         session_manager.update_from_alignment(
             sid=sid,
             confidence=alignment_result.confidence,
             furthest_global_index=alignment_result.furthest_global_index
         )
-        
+
         # Additional information in log
         session_state_after = session_manager.get_session(sid)
         logging.info(f"[{sid[:8]}] Session mode: {session_state_after.mode}, "
-                    f"Low confidence streak: {session_state_after.consecutive_low_confidence}")
-        
+                     f"Low confidence streak: {session_state_after.consecutive_low_confidence}")
+
         # Check if sequence error should trigger alert
         if sequence_error and sequence_analyzer.should_alert(
-            sequence_error, 
+            sequence_error,
             min_confidence_for_alert=app_config.SEQUENCE_ALERT_MIN_CONFIDENCE
         ):
             logging.warning(f"[{sid[:8]}] Sequence error detected: {sequence_error.error_type} - {sequence_error.message}")
-            
+
             # Emit sequence error event
             emit('sequence_error', {
                 'type': sequence_error.error_type,
@@ -448,7 +460,7 @@ def handle_audio_chunk(data):
                 'message': sequence_error.message,
                 'details': sequence_error.details
             })
-        
+
         # Emit results for each aligned word
         for match in alignment_result.matches:
             if match.quran_word:
@@ -461,11 +473,11 @@ def handle_audio_chunk(data):
                     'spoken_word': match.spoken_word,
                     'expected_word': match.quran_word.text
                 })
-        
+
         # Calculate total processing time
         total_time = time.time() - chunk_start_time
         performance_metrics['total_chunks_processed'] += 1
-        
+
         # Emit chunk completion with progress info and timing
         emit('chunk_done', {
             'global_progress': session_state.global_word_pos,
@@ -475,9 +487,9 @@ def handle_audio_chunk(data):
             'matches_count': len(alignment_result.matches),
             'processing_time': round(total_time, 3)
         })
-        
+
         logging.info(f"[{sid[:8]}] Chunk processed successfully. New position: {session_state.global_word_pos}, "
-                    f"Total time: {total_time:.3f}s")
+                     f"Total time: {total_time:.3f}s")
 
     except Exception as e:
         logging.error(f"[{sid[:8]}] Error processing audio: {e}", exc_info=True)

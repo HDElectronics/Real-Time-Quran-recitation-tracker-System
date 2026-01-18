@@ -53,7 +53,7 @@ async function startRecitation() {
     if (isReciting) return;
     isReciting = true;
     audioChunks = [];
-    lastRevealedGlobalIndex = -1; /
+    lastRevealedGlobalIndex = -1;
     secondLastAyaCompleted = false; 
     
     // Hide continue button if visible
