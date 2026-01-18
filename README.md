@@ -504,8 +504,11 @@ function handleSequenceError(data) {
 
 ### Prerequisites
 
-- **Python 3.8+**
+- **Python 3.11 or 3.12** (Python 3.13+ not yet fully supported)
 - **FFmpeg** (for audio conversion)
+  - Linux: `sudo apt install ffmpeg` or `sudo dnf install ffmpeg`
+  - macOS: `brew install ffmpeg`
+  - Windows: Download from [ffmpeg.org](https://ffmpeg.org/download.html)
 
 **For Groq Whisper Backend (Cloud API - Default):**
 - **Groq API Key** ([Get one here](https://console.groq.com/))
@@ -513,19 +516,85 @@ function handleSequenceError(data) {
 **For NVIDIA NeMo Backend (Local Processing):**
 - **NVIDIA GPU with CUDA** (highly recommended for real-time performance)
 - **NeMo Model File**: `arabic-asr/conformer_ctc_small_60e_adamw_30wtr_32wv_40wte.nemo`
-- **PyTorch with CUDA support** (install from [pytorch.org](https://pytorch.org/))
+- **PyTorch with CUDA support** (see installation methods below)
 
-### Direct Execution
+### Installation Methods
 
-#### Step 1: Clone and Setup Environment
-in `Terminal`
+You can install this project using either **uv** (recommended) or **pip** (traditional). Choose the method that best suits your needs.
+
+---
+
+#### Method 1: Installation with uv (Recommended - Fast & Modern)
+
+[uv](https://docs.astral.sh/uv/) is a fast Python package installer and resolver that provides better dependency management.
+
+**Step 1: Install uv**
+```bash
+# Linux/macOS
+curl -LsSf https://astral.sh/uv/install.sh | sh
+
+# Windows (PowerShell)
+powershell -c "irm https://astral.sh/uv/install.ps1 | iex"
+
+# Or via pip
+pip install uv
+```
+
+**Step 2: Clone Repository**
+```bash
+git clone https://github.com/yayaiu6/Real-Time-Quran-recitation-tracker-System
+cd Real-Time-Quran-recitation-tracker-System
+```
+
+**Step 3: Sync Base Dependencies**
+```bash
+# This creates a virtual environment and installs core dependencies
+uv sync
+```
+
+**Step 4: Install PyTorch with CUDA Support (For NeMo Backend)**
+
+If you plan to use the NeMo backend for local ASR processing:
+
+```bash
+# Install PyTorch with CUDA 11.8
+uv pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu118
+
+# For CUDA 12.1 (newer GPUs)
+uv pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu121
+```
+
+**Step 5: Install NeMo Toolkit (For NeMo Backend)**
+```bash
+# Install NeMo with ASR support
+uv pip install 'nemo-toolkit[asr]'
+```
+
+**Step 6: Activate Environment**
+```bash
+# Activate the uv-managed virtual environment
+source .venv/bin/activate  # Linux/macOS
+# or
+.venv\Scripts\activate  # Windows
+```
+
+**Verify Installation:**
+```bash
+python -c "import torch; import nemo; import flask; print('✓ PyTorch:', torch.__version__); print('✓ NeMo installed'); print('✓ Flask:', flask.__version__); print('✓ CUDA available:', torch.cuda.is_available())"
+```
+
+---
+
+#### Method 2: Installation with pip (Traditional)
+
+**Step 1: Clone and Setup Environment**
 ```bash
 # Clone the repository
 git clone https://github.com/yayaiu6/Real-Time-Quran-recitation-tracker-System
 cd Real-Time-Quran-recitation-tracker-System
 
 # Create virtual environment
-python -m venv venv
+python3 -m venv venv
 
 # Activate (Linux/Mac)
 source venv/bin/activate
@@ -534,22 +603,49 @@ source venv/bin/activate
 venv\Scripts\activate
 ```
 
-#### Step 2: Install Dependencies
+**Step 2: Install Base Dependencies**
 ```bash
-# Install base dependencies
-pip install -r requirements.txt
+# Upgrade pip
+pip install --upgrade pip
 
-# For NeMo backend: Install PyTorch with CUDA
-# Visit https://pytorch.org/ and install the appropriate version for your system
-# Example for CUDA 11.8:
-pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu118
+# Install base dependencies (excluding torch-related packages)
+pip install Flask Flask-SocketIO flask-cors Flask-Compress python-dotenv
+pip install groq librosa soundfile gunicorn eventlet ffmpeg-python python-Levenshtein
 ```
 
-#### Step 3: Configure ASR Backend
+**Step 3: Install PyTorch with CUDA (For NeMo Backend)**
+```bash
+# For CUDA 11.8
+pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu118
+
+# For CUDA 12.1
+pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu121
+
+# For CPU-only (not recommended for NeMo)
+pip install torch torchvision torchaudio
+```
+
+**Step 4: Install NeMo Toolkit (For NeMo Backend)**
+```bash
+pip install 'nemo-toolkit[asr]'
+```
+
+**Verify Installation:**
+```bash
+python -c "import torch; import nemo; import flask; print('✓ PyTorch:', torch.__version__); print('✓ NeMo installed'); print('✓ Flask version:', flask.__version__); print('✓ CUDA available:', torch.cuda.is_available())"
+```
+
+---
+
+---
+
+### Configuration & Running
+
+#### Step 1: Configure ASR Backend
 
 **Option A: Using Groq Whisper (Default - Cloud API)**
 
-Create `.env` file:
+Create `.env` file in the project root:
 ```.env
 GROQ_API_KEY=your_groq_api_key_here
 ```
@@ -561,35 +657,87 @@ ASR_BACKEND = "whisper"  # Default
 
 **Option B: Using NVIDIA NeMo (Local Processing)**
 
-Ensure the NeMo model file exists at:
-```
-arabic-asr/conformer_ctc_small_60e_adamw_30wtr_32wv_40wte.nemo
-```
+1. Download or place the NeMo model file at:
+   ```
+   arabic-asr/conformer_ctc_small_60e_adamw_30wtr_32wv_40wte.nemo
+   ```
 
-In `backend/config.py`, change:
-```python
-ASR_BACKEND = "nemo"
-```
+2. In `backend/config.py`, change:
+   ```python
+   ASR_BACKEND = "nemo"
+   ```
 
-Or set environment variable:
-```bash
-export ASR_BACKEND=nemo  # Linux/Mac
-set ASR_BACKEND=nemo     # Windows
-```
+   Or set environment variable:
+   ```bash
+   export ASR_BACKEND=nemo  # Linux/Mac
+   set ASR_BACKEND=nemo     # Windows
+   ```
 
-#### Run the Application
+#### Step 2: Run the Application
+
+**Using the run script:**
 ```bash
 python run.py
 ```
-The app will be available at `http://localhost:7860`
 
-**Note**: Check the startup logs to confirm which ASR backend is active:
+**Or using Flask directly:**
+```bash
+python -m flask --app backend.app run --host 0.0.0.0 --port 7860
+```
+
+**Or using Gunicorn (production):**
+```bash
+gunicorn -k eventlet -w 1 -b 0.0.0.0:7860 backend.app:app
+```
+
+The application will be available at `http://localhost:7860`
+
+**Check Startup Logs:**
+Look for ASR backend confirmation:
 ```
 INFO: ASR Backend: whisper (cloud)
 # or
 INFO: ASR Backend: nemo (local)
 INFO: NeMo model loaded on CUDA (GPU)
 ```
+
+---
+
+### Troubleshooting
+
+**Issue: `uv sync` fails with dependency conflicts**
+- Solution: Update `pyproject.toml` to restrict Python version: `requires-python = ">=3.11,<3.13"`
+
+**Issue: PyTorch not finding CUDA**
+- Check CUDA installation: `nvidia-smi`
+- Verify PyTorch installation: `python -c "import torch; print(torch.cuda.is_available())"`
+- Reinstall PyTorch matching your CUDA version from [pytorch.org](https://pytorch.org/)
+
+**Issue: NeMo installation fails with `lilcom` error**
+- Solution: Use `uv pip install 'nemo-toolkit[asr]'` instead of `uv add`
+- The pip-based installation handles platform-specific wheels better
+
+**Issue: Flask version conflicts**
+- If you see Flask 3.1.2+ not available errors, update `pyproject.toml`:
+  ```toml
+  dependencies = [
+      "flask>=3.1.0",  # Changed from 3.1.2
+      ...
+  ]
+  ```
+
+**Issue: Audio not being captured**
+- Ensure FFmpeg is installed: `ffmpeg -version`
+- Check browser permissions for microphone access
+- Try a different browser (Chrome/Edge recommended)
+
+**Issue: High latency or slow transcription**
+- For NeMo: Verify GPU is being used (check logs for "CUDA")
+- For Whisper: Check internet connection and Groq API status
+- Reduce `AUDIO_BUFFER_MAX_DURATION` in config.py (default: 8s → try 6s)
+
+**Issue: Too many false positives/negatives**
+- Adjust thresholds in `backend/config.py` (see Configuration section below)
 
 ---
 
