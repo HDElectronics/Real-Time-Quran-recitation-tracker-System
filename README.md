@@ -637,6 +637,122 @@ python -c "import torch; import nemo; import flask; print('✓ PyTorch:', torch.
 
 ---
 
+#### Method 3: Docker Installation (Recommended for Production)
+
+Docker provides an isolated environment with CUDA 11.8 support, making deployment consistent across different systems.
+
+**Prerequisites:**
+- Docker Engine 20.10+ ([Install Docker](https://docs.docker.com/engine/install/))
+- NVIDIA Docker runtime ([Install nvidia-docker2](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/install-guide.html))
+- NVIDIA GPU with CUDA support (for NeMo backend)
+
+**Step 1: Clone Repository**
+```bash
+git clone https://github.com/yayaiu6/Real-Time-Quran-recitation-tracker-System
+cd Real-Time-Quran-recitation-tracker-System
+```
+
+**Step 2: Create Environment File**
+
+Create a `.env` file in the project root:
+```.env
+GROQ_API_KEY=your_groq_api_key_here
+```
+
+**Step 3: Build Docker Image**
+```bash
+# Build the image with CUDA 11.8 support
+docker build -t quran-tracker:latest .
+```
+
+**Step 4: Run the Container**
+
+**For Groq API Backend (No GPU required):**
+```bash
+docker run -d \
+  --name quran-tracker \
+  -p 7860:7860 \
+  --env-file .env \
+  quran-tracker:latest
+```
+
+**For NeMo Backend (Requires GPU):**
+```bash
+docker run -d \
+  --name quran-tracker \
+  --gpus all \
+  -p 7860:7860 \
+  --env-file .env \
+  -v $(pwd)/arabic-asr:/app/arabic-asr \
+  quran-tracker:latest
+```
+
+**Step 5: Access the Application**
+
+Open your browser and navigate to:
+```
+http://localhost:7860
+```
+
+**Docker Management Commands:**
+
+```bash
+# View logs
+docker logs -f quran-tracker
+
+# Stop container
+docker stop quran-tracker
+
+# Start container
+docker start quran-tracker
+
+# Remove container
+docker rm -f quran-tracker
+
+# Rebuild after code changes
+docker build -t quran-tracker:latest . && docker restart quran-tracker
+```
+
+**Docker Compose (Alternative):**
+
+Create `docker-compose.yml`:
+```yaml
+version: '3.8'
+
+services:
+  quran-tracker:
+    build: .
+    container_name: quran-tracker
+    ports:
+      - "7860:7860"
+    env_file:
+      - .env
+    volumes:
+      - ./arabic-asr:/app/arabic-asr
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    restart: unless-stopped
+```
+
+Then run:
+```bash
+# Start with docker-compose
+docker-compose up -d
+
+# Stop
+docker-compose down
+
+# View logs
+docker-compose logs -f
+```
+
+---
+
 ---
 
 ### Configuration & Running
